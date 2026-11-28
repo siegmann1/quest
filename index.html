@@ -33,7 +33,7 @@
   .grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   @media(max-width:560px){.grid2{grid-template-columns:1fr}}
   .profile{border-radius:24px;padding:28px 18px;text-align:center;color:#fff;font-size:24px;font-weight:700}
-  .profile .emoji{font-size:58px;display:block;margin-bottom:6px}
+  .profile .emoji{font-size:58px;display:block;margin-bottom:6px} .kico{width:1.25em;height:1.25em;vertical-align:-.28em;display:inline-block} .profile .emoji .kico{width:1.5em;height:1.5em;filter:drop-shadow(0 3px 4px rgba(0,0,0,.18))}
   .profile small{display:block;font-weight:400;font-size:15px;opacity:.9;margin-top:6px}
   .gaon{background:var(--gaon)} .doyoung{background:var(--doyoung)}
   .wallet{display:flex;gap:12px}
@@ -107,8 +107,8 @@
    ========================================================= */
 const KEY = 'kidsQuestHub.v1';
 const KIDS = {
-  gaon:    { name:'아이1', emoji:'🌸', cls:'gaon',    hex:'#e0558b', color:'var(--gaon)',    soft:'var(--gaon-soft)' },
-  doyoung: { name:'아이2', emoji:'🚀', cls:'doyoung', hex:'#2f7de1', color:'var(--doyoung)', soft:'var(--doyoung-soft)' },
+  gaon:    { name:'아이1', emoji:`<svg class="kico" viewBox="0 0 64 64" aria-hidden="true"><path d="M33 49 Q35 58 43 61" stroke="#5b9be0" stroke-width="3.5" fill="none" stroke-linecap="round"/><path d="M32 7 C45 13 59 21 61 31 C51 35 43 44 32 51 C21 44 13 35 3 31 C5 21 19 13 32 7Z" fill="#8cc4f5" stroke="#5b9be0" stroke-width="2" stroke-linejoin="round"/><ellipse cx="32" cy="33" rx="13" ry="12" fill="#eaf5ff"/><circle cx="26" cy="29" r="3.2" fill="#22262e"/><circle cx="38" cy="29" r="3.2" fill="#22262e"/><circle cx="27" cy="28" r="1.1" fill="#fff"/><circle cx="39" cy="28" r="1.1" fill="#fff"/><path d="M27.5 36 Q32 40.5 36.5 36" stroke="#22262e" stroke-width="2" fill="none" stroke-linecap="round"/><circle cx="21.5" cy="35" r="2.6" fill="#ffb3c7"/><circle cx="42.5" cy="35" r="2.6" fill="#ffb3c7"/></svg>`, cls:'gaon',    hex:'#e0558b', color:'var(--gaon)',    soft:'var(--gaon-soft)' },
+  doyoung: { name:'아이2', emoji:`<svg class="kico" viewBox="0 0 64 64" aria-hidden="true"><ellipse cx="23" cy="57" rx="8" ry="4.5" fill="#7a4a22"/><ellipse cx="41" cy="57" rx="8" ry="4.5" fill="#7a4a22"/><rect x="17" y="30" width="30" height="26" rx="13" fill="#fdebd0" stroke="#e2c79d" stroke-width="1.5"/><path d="M5 35 C5 16 19 6 32 6 C45 6 59 16 59 35 C50 38 14 38 5 35Z" fill="#c9792f" stroke="#a45f1f" stroke-width="2" stroke-linejoin="round"/><circle cx="20" cy="20" r="5" fill="#f4d19b"/><circle cx="36" cy="14" r="4" fill="#f4d19b"/><circle cx="47" cy="25" r="4.5" fill="#f4d19b"/><circle cx="26" cy="44" r="3" fill="#22262e"/><circle cx="38" cy="44" r="3" fill="#22262e"/><circle cx="27" cy="43" r="1" fill="#fff"/><circle cx="39" cy="43" r="1" fill="#fff"/><path d="M28 50 Q32 53.5 36 50" stroke="#22262e" stroke-width="2" fill="none" stroke-linecap="round"/></svg>`, cls:'doyoung', hex:'#2f7de1', color:'var(--doyoung)', soft:'var(--doyoung-soft)' },
 };
 
 // 입학 연도 → 학년 자동 계산 (3월에 학년이 올라감). 아이1 2026년 4학년 / 아이2 2026년 1학년
@@ -1072,7 +1072,7 @@ function addBook(kid){
 /* ---------- 📚 가족 독서시간: 모두 같이 책 읽기 ---------- */
 VIEWS.famread = function(){
   const sel = VIEWS.famread.sel ??= {gaon:true, doyoung:true, parent:true, min:20};
-  const who = [['gaon','🌸 아이1'],['doyoung','🚀 아이2'],['parent','👨 아빠']];
+  const who = [['gaon',KIDS.gaon.emoji+' 아이1'],['doyoung',KIDS.doyoung.emoji+' 아이2'],['parent','👨 아빠']];
   const total = S.famRead.reduce((a,x)=>a+x.min*x.who.length,0);
   const days=lastDays(7), labs=days.map(d=>'일월화수목금토'[d.getDay()]);
   const fv=days.map(d=>S.famRead.filter(x=>x.date===ymd(d)).reduce((a,x)=>a+x.min,0));
@@ -1715,7 +1715,7 @@ function download(name, text, type){ const a=document.createElement('a'); a.href
 
 
 /* ===== 공개 주소용: 이름은 코드에 없고, 각 기기에서 처음 한 번 입력 ===== */
-const APP_VERSION = '2026-11-28.688';
+const APP_VERSION = '2026-11-28.511';
 function realNames(t){ const n=(S.settings&&S.settings.names)||{}; return t.replace(/아이1/g, n.gaon||'첫째').replace(/아이2/g, n.doyoung||'둘째'); }
 function fixNames(node){
   if(node.nodeType===3){ if(node.nodeValue.includes('아이')){ const t=realNames(node.nodeValue); if(t!==node.nodeValue) node.nodeValue=t; } return; }
