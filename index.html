@@ -897,6 +897,7 @@ VIEWS.place = function(id){
     <div class="card"><h2>🔎 탐험 미션</h2>
       <div class="quest"><div class="ico">${KIDS.gaon.emoji}</div><div class="body"><b>아이1</b><br>${esc(p.gaon)}</div></div>
       <div class="quest"><div class="ico">${KIDS.doyoung.emoji}</div><div class="body"><b>아이2</b><br>${esc(p.doyoung)}</div></div></div>
+    ${videoHTML(p)}
     <div class="card">${v?`<h2>🏅 ${v.date} 탐험 완료!</h2>${v.note?`<p>${esc(v.note)}</p>`:''}`
       :`<button onclick="stampPlace('${id}')">🏅 다녀왔어요! 도장 찍기 (아빠 PIN)</button>`}</div>`;
 };
@@ -1024,7 +1025,7 @@ function badgesOf(kid){
     ['🌱','첫 퀘스트', st.questCount>=1], ['💯','퀴즈 만점', st.perfect>=1], ['🔥','3일 연속', st.bestStreak>=3], ['🌋','7일 연속', st.bestStreak>=7],
     ['📗','독서 100분', st.readMin>=100], ['📚','독서 500분', st.readMin>=500], ['🦉','책 5권', st.books.length>=5], ['🏛️','책 20권', st.books.length>=20],
     ['🧹','습관 30번', st.habitCount>=30], ['✨','습관 100번', st.habitCount>=100], ['🏅','첫 탐험 도장', trips.length>=1], ['🦖','공룡의 길 3곳', dino>=3],
-    ['🗺️','도장 10개', trips.length>=10], ['✈️','여행 300마일', S.travel.miles>=300], ['🌍','여행 1,000마일', S.travel.miles>=1000], ['📜','한국사 100문제', st.histRight>=100], ['👑','Lv.10 달성', levelOf(st.xp).lv>=10],
+    ['🗺️','도장 10개', trips.length>=10], ['✈️','여행 300마일', S.travel.miles>=300], ['🌍','여행 1,000마일', S.travel.miles>=1000], ['📜','한국사 100문제', st.histRight>=100], ['🎥','탐험 해설사 (영상 3편)', Object.values(S.trips).filter(t=>t.video).length>=3], ['👑','Lv.10 달성', levelOf(st.xp).lv>=10],
   ];
 }
 function lastDays(n){ const out=[]; for(let i=n-1;i>=0;i--){ const d=new Date(); d.setDate(d.getDate()-i); out.push(d); } return out; }
@@ -1757,6 +1758,31 @@ VIEWS.facts = function(kid){
       <div class="row" style="justify-content:center">${sc>=2?'':`<button onclick="go('facts','${kid}')">다시 읽기</button>`}<button class="ghost" onclick="go('kid','${kid}')">퀘스트 목록</button></div></div>`; }});
 };
 
+/* ---------- 🎥 탐험 설명 영상: 본 것을 1분 동안 말로 설명하기 ---------- */
+function videoQuestions(p){
+  const big = p.course==='공룡' ? '발자국을 보고, 어떤 공룡이 어떻게 걸어갔을지 상상해서 말해 주세요.'
+    : p.course==='근대' ? '100년 전 이곳 사람들은 어떻게 살았을까요? 지금과 다른 점을 하나 말해 주세요.'
+    : p.course==='동굴' ? '이 동굴은 어떻게 만들어졌을까요? 안에서 본 신기한 모양을 설명해 주세요.'
+    : /선사/.test(p.era) ? '아주 옛날 사람들은 무엇을 먹고 어디에서 살았을까요?'
+    : /삼국|가야|신라|백제/.test(p.era) ? '이곳은 어느 나라의 유적인가요? 그 나라는 무엇을 잘했나요?'
+    : /고려/.test(p.era) ? '고려 사람들은 왜 이것을 만들었을까요?'
+    : /조선/.test(p.era) ? '이곳에서 어떤 일이 있었나요? 중요한 사람 한 명을 소개해 주세요.'
+    : /일제/.test(p.era) ? '이곳에서 기억해야 할 사람은 누구인가요? 왜 기억해야 할까요?'
+    : '이곳은 우리나라 역사에서 어떤 일과 관계가 있나요?';
+  return [`여기는 어디인가요? "${p.name.split('·')[0].split(' (')[0]}"을(를) 처음 보는 친구에게 소개해 주세요.`, big, '오늘 본 것 중 가장 기억에 남는 것 하나와 그 이유를 말해 주세요.'];
+}
+function videoHTML(p){
+  const v=S.trips[p.id];
+  return `<div class="card"><h2>🎥 영상으로 설명하기 (1분씩)</h2>
+    <p class="muted">탐험이 끝나기 전에 그 자리에서 찍어요. 아이1이와 아이2이가 질문을 하나씩 골라 대답하면 돼요.</p>
+    ${videoQuestions(p).map((q,i)=>`<div class="quest" style="align-items:flex-start"><div class="ico" style="font-size:22px">Q${i+1}</div><div class="body" style="font-size:18px;line-height:1.6">${esc(q)}</div></div>`).join('')}
+    <div class="notice" style="font-size:15px;line-height:1.6">📱 <b>찍는 법</b>: 휴대폰을 가로로 · 한 사람당 1분 · 얼굴 대신 유적이나 유물을 비추고 목소리만 담아도 좋아요 · 편집하지 않아도 돼요<br>
+      🔒 <b>올린다면</b>: 유튜브 공개 범위를 "일부 공개"로 하면 링크를 받은 가족만 볼 수 있어요. 휴대폰에만 보관해도 충분해요.</div>
+    ${v ? (v.video?'<p style="margin-bottom:0">✅ 설명 영상까지 완료! 멋진 해설사예요.</p>':`<button onclick="videoDone('${p.id}')">🎥 설명 영상 찍었어요 (+10마일, 아빠 PIN)</button>`) : '<p class="muted" style="margin-bottom:0">도장을 찍은 뒤에 영상 완료를 기록할 수 있어요.</p>'}</div>`;
+}
+function videoDone(id){ askPin(()=>mutate(()=>{ if(!S.trips[id]||S.trips[id].video) return ''; S.trips[id].video=true; let m=addMiles(10); for(const k of Object.keys(KIDS)) m+=addXP(k,15); return m; })
+  .then(msg=>{ notify('🎥 설명 영상 완료! +10마일'+msg); go('place',id); }), '설명 영상 확인: 아빠 PIN'); }
+
 /* ---------- 👀 평일 프로그램 미리보기 (기록 안 됨) ---------- */
 function startPreview(day){
   PREVIEW={day, snap:JSON.stringify(S)};
@@ -1775,7 +1801,7 @@ function download(name, text, type){ const a=document.createElement('a'); a.href
 
 
 /* ===== 공개 주소용: 이름은 코드에 없고, 각 기기에서 처음 한 번 입력 ===== */
-const APP_VERSION = '2026-11-28.356';
+const APP_VERSION = '2026-11-28.422';
 function realNames(t){ const n=(S.settings&&S.settings.names)||{}; return t.replace(/아이1/g, n.gaon||'첫째').replace(/아이2/g, n.doyoung||'둘째'); }
 function fixNames(node){
   if(node.nodeType===3){ if(node.nodeValue.includes('아이')){ const t=realNames(node.nodeValue); if(t!==node.nodeValue) node.nodeValue=t; } return; }
