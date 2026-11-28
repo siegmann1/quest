@@ -96,6 +96,11 @@
   .shake{animation:shk .4s!important} @keyframes shk{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
   .swot{display:grid;grid-template-columns:1fr 1fr;gap:10px} .swot>div{border-radius:16px;padding:14px} .swot p{margin:8px 0 0;font-size:15px;line-height:1.5} @media(max-width:560px){.swot{grid-template-columns:1fr}}
   #pvbar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#6b4fd8;color:#fff;padding:10px 14px;text-align:center;font-size:15px} #pvbar button{background:#fff;color:#22262e;margin-left:8px}
+  .segbar{display:flex} .segbar i{height:100%;animation:growx 1s ease-out} .segbar i+i{margin-left:2px}
+  .lane{display:flex;align-items:center;gap:10px;margin-top:14px} .lname{width:64px;font-weight:800;white-space:nowrap} .lnum{width:44px;text-align:right;font-size:20px}
+  .track{flex:1;position:relative;height:22px;background:#ece8df;border-radius:11px;margin-right:18px} .track i{display:block;height:100%;border-radius:11px;animation:growx 1.2s ease-out;opacity:.85}
+  .runner{position:absolute;top:50%;transform:translate(-50%,-50%);font-size:34px;line-height:1;animation:runin 1.2s ease-out;filter:drop-shadow(0 2px 2px rgba(0,0,0,.25))} @keyframes runin{from{left:0}}
+  .flag{position:absolute;right:-22px;top:50%;transform:translateY(-50%);font-size:20px}
 </style>
 </head>
 <body>
@@ -208,6 +213,7 @@ const VIEWS = {
         }).join('')}
       </div>
       ${travelHTML()}
+      ${raceHTML()}
       <div class="grid2"><button style="padding:18px;background:#8a5a2b" onclick="go('trips')">🏯 주말 탐험 여권 · 방문자 여권2 (${PASSPORT2.filter(p=>S.trips[p.id]).length}/24)</button>
         <button style="padding:18px;background:var(--accent)" onclick="go('travel')">✈️ 여행 준비 단계 보기</button></div>
       <button style="width:100%;margin-top:14px;padding:18px;background:#22262e" onclick="go('board')">📊 우리 가족 기록판 (이번 주 표와 그래프)</button>
@@ -378,7 +384,7 @@ function complete(kid, q){
     if(st.streak>=3 && S.settings.streakBonus>0){ gain += S.settings.streakBonus; msg += ` 🔥 ${st.streak}일 연속 보너스 +${S.settings.streakBonus}분!`; }
   }
   const mi = MILES.quest + (qs.every(x=>d.done[x.id]) ? MILES.allQuests : 0);
-  msg += ` ✈️ 여행 +${mi}마일` + addMiles(mi);
+  msg += ` ✈️ 여행 +${mi}마일` + addMiles(mi, kid);
   const st0=S.kids[kid]; st0.questCount++; st0.bestStreak=Math.max(st0.bestStreak, st0.streak);
   if(isReadingQuest(q)) msg += addReading(kid, q.minutes||0);
   msg += addXP(kid, XP.quest);
@@ -704,6 +710,7 @@ function ensureExtras(s){
   s.settings.habits ??= JSON.parse(JSON.stringify(DEFAULT_HABITS));
   s.trips ??= {};
   ensureStats(s);
+  s.milesBy ??= {}; for(const k of Object.keys(KIDS)) s.kids[k].miles ??= 0;
   if(String(s.pin||'').length<6) s.pin=String(s.pin||'').padEnd(6,'0');  // 예전 4자리 PIN은 뒤에 0을 붙여 6자리로
   s.milesLog ??= {};
   for(const k of Object.keys(s.settings.habits||{})) for(const h of s.settings.habits[k]) h.title=h.title.replace('아빠랑','아빠랑');
@@ -719,7 +726,22 @@ function mutate(fn){
   if(typeof commit==='function') return commit(fn);
   const r = fn(S); save(); return Promise.resolve(r);
 }
-function addMiles(n){
+// who: 아이 id(그 아이 몫) · 'both'(둘이 반반) · 없음(함께 모은 것)
+function creditMiles(k, x){ S.kids[k].miles=Math.max(0,(S.kids[k].miles||0)+x); S.milesBy ??= {}; const d=S.milesBy[today()] ??= {}; d[k]=Math.max(0,(d[k]||0)+x); }
+function weekMiles(k){ return weekDays().reduce((a,d)=>a+(S.milesBy?.[ymd(d)]?.[k]||0),0); }
+function raceHTML(){
+  const ks=Object.keys(KIDS), wm=ks.map(weekMiles), top=Math.max(...wm), goal=Math.max(150, Math.ceil((top+20)/50)*50);
+  const lead = wm[0]===wm[1] ? (top?'지금은 동점! 누가 먼저 앞서 갈까?':'이번 주 레이스 시작! 퀘스트, 습관, 상식으로 마일을 모아요') : `${KIDS[ks[wm[0]>wm[1]?0:1]].name}이(가) ${Math.abs(wm[0]-wm[1])}마일 앞서고 있어요!`;
+  return `<div class="card"><div class="row between"><h2 style="margin:0">🏁 이번 주 마일 레이스</h2><span class="pill">월요일마다 새로 시작</span></div>
+    ${ks.map((k,i)=>{ const v=KIDS[k], pct=Math.min(100, wm[i]/goal*100);
+      return `<div class="lane"><div class="lname" style="color:${v.color}">${v.name} ${wm[i]===top&&top>0&&wm[0]!==wm[1]?'👑':''}</div>
+        <div class="track"><i style="width:${pct}%;background:${v.hex}"></i><span class="runner" style="left:${pct}%">${v.emoji}</span><span class="flag">🏁</span></div>
+        <b class="lnum">${wm[i]}</b></div>`; }).join('')}
+    <p class="muted" style="margin:8px 0 0">${lead} · 결승선 ${goal}마일 · 지금까지 ${ks.map(k=>`${KIDS[k].name} ${(S.kids[k].miles||0).toLocaleString()}`).join(' / ')}마일</p>
+    <p class="muted" style="margin:4px 0 0">누가 이겨도 모은 마일은 전부 가족 여행에 합쳐져요 ✈️</p></div>`;
+}
+function addMiles(n, who){
+  if(who==='both'){ const ks=Object.keys(KIDS); ks.forEach(k=>creditMiles(k, n/ks.length)); } else if(who && KIDS[who]) creditMiles(who, n);
   const before = S.travel.miles; S.travel.miles = Math.max(0, before + n);
   S.milesLog ??= {}; S.milesLog[today()] = Math.max(0,(S.milesLog[today()]||0)+n);
   const hit = S.travel.milestones.filter(m=>before < m.at && S.travel.miles >= m.at);
@@ -730,7 +752,9 @@ function travelHTML(){
   const next=t.milestones.find(m=>m.at>t.miles);
   return `<div class="card" onclick="go('travel')" style="cursor:pointer">
     <div class="row between"><h2 style="margin:0">✈️ ${esc(t.title)}</h2><b>${t.miles.toLocaleString()} / ${t.target.toLocaleString()} 마일</b></div>
-    <div class="bar" style="height:16px;margin:10px 0"><i style="width:${pct}%;background:linear-gradient(90deg,#2f7de1,#e0558b)"></i></div>
+    <div class="bar segbar" style="height:18px;margin:10px 0">${(()=>{ const g=S.kids.gaon.miles||0, dy=S.kids.doyoung.miles||0, sh=Math.max(0,t.miles-g-dy), w=x=>Math.min(100,x/t.target*100);
+      return `<i style="width:${w(g)}%;background:${KIDS.gaon.hex}" title="아이1 ${g}마일"></i><i style="width:${w(dy)}%;background:${KIDS.doyoung.hex}" title="아이2 ${dy}마일"></i><i style="width:${w(sh)}%;background:#6b4fd8" title="함께 ${sh}마일"></i>`; })()}</div>
+    <div class="legend"><span><i style="background:${KIDS.gaon.hex}"></i>아이1 ${Math.round(S.kids.gaon.miles||0)}</span><span><i style="background:${KIDS.doyoung.hex}"></i>아이2 ${Math.round(S.kids.doyoung.miles||0)}</span><span><i style="background:#6b4fd8"></i>함께 ${Math.round(Math.max(0,t.miles-(S.kids.gaon.miles||0)-(S.kids.doyoung.miles||0)))}</span></div>
     <span class="muted">${next?`다음 단계까지 ${next.at-t.miles}마일: ${esc(next.t)}`:'🎉 목표 달성! 여행 가요!'} · 아이1·아이2이 함께 모아요</span></div>`;
 }
 function habitsHTML(kid){
@@ -753,10 +777,10 @@ function weekHabitDots(kid){
 function toggleHabit(kid,id){
   mutate(()=>{
     const d=dayOf(kid); d.habits ??= {}; const hs=S.settings.habits[kid]; let msg='';
-    if(d.habits[id]){ delete d.habits[id]; addMiles(-MILES.habit); S.kids[kid].habitCount=Math.max(0,S.kids[kid].habitCount-1); addXP(kid,-XP.habit);
-      if(d.habitBonus){ d.habitBonus=false; addMiles(-MILES.allHabits); } }
-    else { d.habits[id]=true; msg+=addMiles(MILES.habit); S.kids[kid].habitCount++; msg+=addXP(kid,XP.habit);
-      if(!d.habitBonus && hs.every(h=>d.habits[h.id])){ d.habitBonus=true; msg+=addMiles(MILES.allHabits); } }
+    if(d.habits[id]){ delete d.habits[id]; addMiles(-MILES.habit, kid); S.kids[kid].habitCount=Math.max(0,S.kids[kid].habitCount-1); addXP(kid,-XP.habit);
+      if(d.habitBonus){ d.habitBonus=false; addMiles(-MILES.allHabits, kid); } }
+    else { d.habits[id]=true; msg+=addMiles(MILES.habit, kid); S.kids[kid].habitCount++; msg+=addXP(kid,XP.habit);
+      if(!d.habitBonus && hs.every(h=>d.habits[h.id])){ d.habitBonus=true; msg+=addMiles(MILES.allHabits, kid); } }
     return msg;
   }).then(msg=>{ if(msg) notify(msg.trim()); go('kid',kid); });
 }
@@ -800,7 +824,7 @@ VIEWS.place = function(id){
 function stampPlace(id){
   askPin(()=>{
     askText('기억에 남는 것 한 줄 (아이들에게 물어보고 적어주세요)').then(note=>
-    mutate(()=>{ if(S.trips[id]) return ''; S.trips[id]={date:today(), note:note||''}; let m=addMiles(MILES.trip); for(const k of Object.keys(KIDS)) m+=addXP(k, XP.trip); return m; })
+    mutate(()=>{ if(S.trips[id]) return ''; S.trips[id]={date:today(), note:note||''}; let m=addMiles(MILES.trip,'both'); for(const k of Object.keys(KIDS)) m+=addXP(k, XP.trip); return m; })
       .then(msg=>{ notify(`🏅 도장 쾅! +${MILES.trip}마일${msg}`); go('place',id); }));
   }, '탐험 도장 — 아빠 PIN');
 }
@@ -1067,7 +1091,7 @@ VIEWS.growth = function(kid){
 };
 function addBook(kid){
   askText('다 읽은 책 제목을 적어주세요', '예: 마법천자문 1권').then(t=>{ if(!t) return;
-    askPin(()=>mutate(()=>{ S.kids[kid].books.push({t, date:today()}); return `📖 "${t}" 완독! +5마일` + addMiles(5) + addXP(kid, XP.book); })
+    askPin(()=>mutate(()=>{ S.kids[kid].books.push({t, date:today()}); return `📖 "${t}" 완독! +5마일` + addMiles(5, kid) + addXP(kid, XP.book); })
       .then(msg=>{ notify(msg); go('growth',kid); }), '완독 확인: 아빠 PIN'); });
 }
 
@@ -1105,7 +1129,7 @@ function finishFamRead(){
   const sel=VIEWS.famread.sel, who=['gaon','doyoung','parent'].filter(k=>sel[k]);
   askPin(()=>mutate(()=>{
     S.famRead.push({date:today(), min:sel.min, who}); if(S.famRead.length>400) S.famRead.shift();
-    const mi=who.length*5; let msg=`📚 가족 독서 ${sel.min}분 성공! 함께 읽은 ${who.length}명 × 5 = +${mi}마일` + addMiles(mi);
+    const mi=who.length*5; let msg=`📚 가족 독서 ${sel.min}분 성공! 함께 읽은 ${who.length}명 × 5 = +${mi}마일` + who.map(k=>addMiles(5, KIDS[k]?k:undefined)).join('');
     for(const k of who) if(KIDS[k]) msg += addReading(k, sel.min);
     return msg; }).then(msg=>{ notify(msg); go('home'); }), '가족 독서 확인: 아빠 PIN');
 }
@@ -1201,8 +1225,15 @@ VIEWS.board = function(){
   $('#app').innerHTML = `<div class="topbar"><button class="ghost small" onclick="go('home')">← 처음으로</button><span class="pill">${new Date().toLocaleDateString('ko-KR',{month:'long',day:'numeric'})}</span></div>
     <h1>📊 우리 가족 기록판</h1>
     ${Object.keys(KIDS).map(kidTable).join('')}
-    <div class="card"><h2>✈️ 최근 7일 우리가 모은 여행 마일</h2>${barChart(mv,l7,'#6b4fd8','마일',20)}
-      <p class="muted" style="margin:0">지금까지 <b>${t.miles.toLocaleString()}마일</b> · 목표 ${t.target.toLocaleString()}마일의 ${Math.min(100,Math.round(t.miles/t.target*100))}%</p></div>
+    ${raceHTML()}
+    <div class="card"><h2>✈️ 최근 7일 누가 얼마나 모았나 (마일)</h2>
+      <div class="legend"><span><i style="background:${KIDS.gaon.hex}"></i>아이1</span><span><i style="background:${KIDS.doyoung.hex}"></i>아이2</span><span><i style="background:#6b4fd8"></i>함께</span></div>
+      ${(()=>{ const row=d7.map(d=>{ const by=S.milesBy?.[ymd(d)]||{}, g=by.gaon||0, y=by.doyoung||0, sh=Math.max(0,(S.milesLog?.[ymd(d)]||0)-g-y); return [g,y,sh]; }), mx=Math.max(20,...row.map(r=>r[0]+r[1]+r[2])), h=x=>`calc((100% - 22px) * ${(x/mx).toFixed(3)})`;
+        return `<div class="chart">${row.map((r,i)=>`<div class="col" tabindex="0" title="${l7[i]}: 아이1 ${r[0]}, 아이2 ${r[1]}, 함께 ${r[2]}"><div class="bw"><span class="val">${Math.round(r[0]+r[1]+r[2])||''}</span>
+          ${[[r[2],'#6b4fd8'],[r[1],KIDS.doyoung.hex],[r[0],KIDS.gaon.hex]].filter(x=>x[0]>0).map((x,j)=>`<div class="bar2" style="height:${h(x[0])};background:${x[1]};border-radius:${j===0?'4px 4px 0 0':'0'};${j>0?'margin-top:2px':''}"></div>`).join('')}</div>
+          <span class="lab ${i===6?'today':''}">${l7[i]}</span></div>`).join('')}</div>
+        <table class="tbl"><tr><th></th>${l7.map(l=>`<th>${l}</th>`).join('')}<th>합계</th></tr>${[['아이1',0],['아이2',1],['함께',2]].map(([n,ix])=>`<tr><th>${n}</th>${row.map(r=>`<td>${Math.round(r[ix])}</td>`).join('')}<td><b>${Math.round(row.reduce((a,r)=>a+r[ix],0))}</b></td></tr>`).join('')}</table>`; })()}
+      <p class="muted" style="margin:6px 0 0">지금까지 <b>${t.miles.toLocaleString()}마일</b> · 목표 ${t.target.toLocaleString()}마일의 ${Math.min(100,Math.round(t.miles/t.target*100))}%</p></div>
     <div class="card"><h2>📖 최근 7일 우리 가족 독서 (분)</h2>
       <div class="legend"><span><i style="background:${KIDS.gaon.hex}"></i>아이1</span><span><i style="background:${KIDS.doyoung.hex}"></i>아이2</span></div>
       <div class="chart">${d7.map((d,i)=>`<div class="col" tabindex="0" title="${l7[i]}: 아이1 ${rg[i]}분, 아이2 ${rd[i]}분"><div class="bw"><span class="val">${rg[i]+rd[i]||''}</span>
@@ -1750,7 +1781,7 @@ VIEWS.facts = function(kid){
     <button style="width:100%;padding:18px;font-size:20px" id="fq">${d.facts?'퀴즈 다시 풀기':'다 읽었어요 → 3문제 맞히기'}</button>`;
   $('#fq').onclick=()=>runQuiz(kid, ids.map(i=>{ const f=FACTS[i]; return {q:f[3], a:f[4], choices:shuffle([f[4],...f[5]]), hint:f[0], small:true}; }), {title:'상식 퀴즈', done:(sc,n)=>{
     let msg='';
-    if(sc>=2){ ids.forEach(i=>st.facts[i]=true); if(!d.facts){ d.facts=true; msg='✈️ 여행 +3마일'+addMiles(3)+addXP(kid,5); } else msg='오늘 상식은 이미 완료했어요.'; }
+    if(sc>=2){ ids.forEach(i=>st.facts[i]=true); if(!d.facts){ d.facts=true; msg='✈️ 여행 +3마일'+addMiles(3, kid)+addXP(kid,5); } else msg='오늘 상식은 이미 완료했어요.'; }
     else msg='2개 이상 맞히면 카드를 모을 수 있어요. 다시 읽어 볼까요?';
     save(); if(sc>=2) celebrate();
     $('#app').innerHTML=`<div class="card" style="text-align:center"><div style="font-size:70px">${sc>=2?'🤓':'🤔'}</div><h1>${n}개 중 ${sc}개!</h1><p style="white-space:pre-line">${esc(msg)}</p>
@@ -1780,7 +1811,7 @@ function videoHTML(p){
       🔒 <b>올린다면</b>: 유튜브 공개 범위를 "일부 공개"로 하면 링크를 받은 가족만 볼 수 있어요. 휴대폰에만 보관해도 충분해요.</div>
     ${v ? (v.video?'<p style="margin-bottom:0">✅ 설명 영상까지 완료! 멋진 해설사예요.</p>':`<button onclick="videoDone('${p.id}')">🎥 설명 영상 찍었어요 (+10마일, 아빠 PIN)</button>`) : '<p class="muted" style="margin-bottom:0">도장을 찍은 뒤에 영상 완료를 기록할 수 있어요.</p>'}</div>`;
 }
-function videoDone(id){ askPin(()=>mutate(()=>{ if(!S.trips[id]||S.trips[id].video) return ''; S.trips[id].video=true; let m=addMiles(10); for(const k of Object.keys(KIDS)) m+=addXP(k,15); return m; })
+function videoDone(id){ askPin(()=>mutate(()=>{ if(!S.trips[id]||S.trips[id].video) return ''; S.trips[id].video=true; let m=addMiles(10,'both'); for(const k of Object.keys(KIDS)) m+=addXP(k,15); return m; })
   .then(msg=>{ notify('🎥 설명 영상 완료! +10마일'+msg); go('place',id); }), '설명 영상 확인: 아빠 PIN'); }
 
 /* ---------- 👀 평일 프로그램 미리보기 (기록 안 됨) ---------- */
@@ -1801,7 +1832,7 @@ function download(name, text, type){ const a=document.createElement('a'); a.href
 
 
 /* ===== 공개 주소용: 이름은 코드에 없고, 각 기기에서 처음 한 번 입력 ===== */
-const APP_VERSION = '2026-11-28.422';
+const APP_VERSION = '2026-11-28.978';
 function realNames(t){ const n=(S.settings&&S.settings.names)||{}; return t.replace(/아이1/g, n.gaon||'첫째').replace(/아이2/g, n.doyoung||'둘째'); }
 function fixNames(node){
   if(node.nodeType===3){ if(node.nodeValue.includes('아이')){ const t=realNames(node.nodeValue); if(t!==node.nodeValue) node.nodeValue=t; } return; }
