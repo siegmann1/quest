@@ -95,6 +95,7 @@
   .bubble:disabled{opacity:.35} @keyframes bob{50%{transform:translateY(-10px)}} .pop{animation:popx .6s ease-out forwards!important;opacity:1!important;background:#dff5ea!important;border-color:var(--ok)!important} @keyframes popx{40%{transform:scale(1.25)}100%{transform:scale(1)}}
   .shake{animation:shk .4s!important} @keyframes shk{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
   .swot{display:grid;grid-template-columns:1fr 1fr;gap:10px} .swot>div{border-radius:16px;padding:14px} .swot p{margin:8px 0 0;font-size:15px;line-height:1.5} @media(max-width:560px){.swot{grid-template-columns:1fr}}
+  #pvbar{position:fixed;left:0;right:0;bottom:0;z-index:40;background:#6b4fd8;color:#fff;padding:10px 14px;text-align:center;font-size:15px} #pvbar button{background:#fff;color:#22262e;margin-left:8px}
 </style>
 </head>
 <body>
@@ -170,7 +171,8 @@ function load(){
   try{ const s = JSON.parse(localStorage.getItem(KEY)); if(s) return Object.assign(defaultState(), s); }catch(e){}
   return defaultState();
 }
-function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
+let PREVIEW=null;  // 평일 미리보기 중에는 기록을 저장하지 않음
+function save(){ if(PREVIEW) return; try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} }
 
 const pad = n => String(n).padStart(2,'0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
@@ -517,7 +519,10 @@ function exportICS(list){
 /* ---------------- 부모 탭 ---------------- */
 const PARENT = {
   today(){
-    $('#ptab').innerHTML = `<div class="card" style="background:#eef6ff"><h2>🚗 차 타고 이동할 때 보너스</h2>
+    $('#ptab').innerHTML = `<div class="card" style="background:#f3f0ff"><h2>👀 평일 프로그램 미리보기</h2>
+        <p class="muted">요일을 누르면 그날의 수업과 퀘스트를 직접 해볼 수 있어요. 미리보기에서 한 것은 기록되지 않고, 보너스 시간도 쌓이지 않아요.</p>
+        <div class="row">${['월','화','수','목','금'].map((d,i)=>`<button class="small" onclick="startPreview(${i})">${d}요일</button>`).join('')}</div></div>
+      <div class="card" style="background:#eef6ff"><h2>🚗 차 타고 이동할 때 보너스</h2>
         <p class="muted">먼 길 가는 날, 탐험 가는 길처럼 차로 이동할 때 주는 시간이에요. 하루 한도(${S.settings.dailyCap}분)와 따로 인정됩니다. 오늘 준 이동 보너스: <b>${dayOf('gaon').car||0}분</b></p>
         <div class="row">${[30,60,90,120].map(m=>`<button class="small" onclick="carBonus(${m})">+${m}분</button>`).join('')}
           ${(dayOf('gaon').car||0)?'<button class="small ghost" onclick="carBonusUndo()">오늘 준 것 취소</button>':''}</div>
@@ -1341,8 +1346,8 @@ const MATH = [
    수업 엔진: 수업 → 퀴즈 → 기록 → 주말 복습 → 주간 리포트
    ========================================================= */
 const SUBJ = { math:'수학', english:'영어', history:'한국사', easy:'영어 놀이' };
-const isWeekend = (d=new Date()) => d.getDay()===0 || d.getDay()===6;
-function questsFor(kid, d=new Date()){ const we=isWeekend(d); return S.settings.quests[kid].filter(q=>!q.days || (q.days==='we')===we); }
+function isWeekend(d){ if(!d && PREVIEW) return false; d=d||new Date(); return d.getDay()===0 || d.getDay()===6; }
+function questsFor(kid, d){ const we=isWeekend(d); return S.settings.quests[kid].filter(q=>!q.days || (q.days==='we')===we); }
 function weekId(d=new Date()){ const x=new Date(d); x.setDate(x.getDate()-(x.getDay()+6)%7); return ymd(x); }
 function weekOf(kid, wid=weekId()){ const st=S.kids[kid]; st.weeks ??= {}; return st.weeks[wid] ??= {s:{}, log:[], keys:{}}; }
 function record(kid, subj, key, ok){
@@ -1441,7 +1446,7 @@ const lessonHead = (kid, icon, subj, title, sub) => `<div class="topbar"><button
   <h1>${esc(title)}</h1>${sub?`<p class="muted">${sub}</p>`:''}`;
 const LESSON = {
   math(kid, q){
-    const dow=(new Date().getDay()+6)%7, topic=MATH[dow%MATH.length];
+    const dow=PREVIEW?PREVIEW.day:(new Date().getDay()+6)%7, topic=MATH[dow%MATH.length];
     $('#app').innerHTML = lessonHead(kid,'🧮','수학',topic.t,'이번 주 계획: '+MATH.map((m,i)=>`${'월화수목금'[i]} ${m.t}`).join(' · ')) + `
       <div class="card"><h2>💡 오늘의 개념</h2><p style="font-size:19px;line-height:1.7">${esc(topic.c)}</p>
         <div class="notice" style="font-size:19px;line-height:1.7"><b>예제</b><br>${esc(topic.ex)}</div></div>
@@ -1692,6 +1697,16 @@ VIEWS.report = function(kid, wid=weekId()){
 };
 function reportDone(kid){ const q=S.settings.quests[kid].find(x=>x.type==='report'); askPin(()=>{ const msg=complete(kid,q); save(); notify(msg); go('kid',kid); }, '주간 리포트 확인: 아빠 PIN'); }
 
+/* ---------- 👀 평일 프로그램 미리보기 (기록 안 됨) ---------- */
+function startPreview(day){
+  PREVIEW={day, snap:JSON.stringify(S)};
+  for(const k of Object.keys(KIDS)){ const d=dayOf(k); d.done={}; d.lesson={}; }   // 오늘 한 것과 상관없이 처음부터 보이게
+  let b=document.getElementById('pvbar'); if(!b){ b=document.createElement('div'); b.id='pvbar'; document.body.appendChild(b); }
+  b.innerHTML=`👀 ${'월화수목금'[day]}요일 미리보기 중 · 기록되지 않아요 <button class="small" onclick="endPreview()">미리보기 끝내기</button>`;
+  go('home');
+}
+function endPreview(){ if(!PREVIEW) return; S=JSON.parse(PREVIEW.snap); PREVIEW=null; const b=document.getElementById('pvbar'); if(b) b.remove(); go('home'); }
+
 /* ---------------- 공통 ---------------- */
 function fmt(s){ return `${pad(Math.floor(s/60))}:${pad(s%60)}`; }
 function beep(delay=0){ setTimeout(()=>{ try{ const c=new (window.AudioContext||window.webkitAudioContext)(), o=c.createOscillator(), g=c.createGain();
@@ -1700,7 +1715,7 @@ function download(name, text, type){ const a=document.createElement('a'); a.href
 
 
 /* ===== 공개 주소용: 이름은 코드에 없고, 각 기기에서 처음 한 번 입력 ===== */
-const APP_VERSION = '2026-11-28.385';
+const APP_VERSION = '2026-11-28.688';
 function realNames(t){ const n=(S.settings&&S.settings.names)||{}; return t.replace(/아이1/g, n.gaon||'첫째').replace(/아이2/g, n.doyoung||'둘째'); }
 function fixNames(node){
   if(node.nodeType===3){ if(node.nodeValue.includes('아이')){ const t=realNames(node.nodeValue); if(t!==node.nodeValue) node.nodeValue=t; } return; }
