@@ -194,8 +194,8 @@ const rnd = (a,b) => a + Math.floor(Math.random()*(b-a+1));
 
 /* ---------------- 화면 라우팅 ---------------- */
 let timerHandle = null;
-function clearTimers(){ if(timerHandle){clearInterval(timerHandle); timerHandle=null;} }
-function go(view, ...args){ S = ensureExtras(S); syncWeekend(); try{ speechSynthesis.cancel(); }catch(e){} clearTimers(); window.scrollTo(0,0); VIEWS[view](...args); }
+function clearTimers(){ if(typeof keepAwake==='function') keepAwake(false); if(timerHandle){clearInterval(timerHandle); timerHandle=null;} }
+function go(view, ...args){ curViewName=view; S = ensureExtras(S); syncWeekend(); try{ speechSynthesis.cancel(); }catch(e){} clearTimers(); window.scrollTo(0,0); VIEWS[view](...args); }
 
 const VIEWS = {
   home(){
@@ -207,11 +207,12 @@ const VIEWS = {
         ${Object.entries(KIDS).map(([k,v])=>{
           const d=dayOf(k), qs=questsFor(k);
           const n=qs.filter(q=>d.done[q.id]).length;
-          return `<div class="profile ${v.cls}" onclick="go('kid','${k}')">
+          return `<div class="profile ${v.cls}" style="position:relative;${lockedOut(k)?'opacity:.45;filter:grayscale(.6)':''}" onclick="openKid('${k}')">${lockedOut(k)?'<div style="position:absolute;top:12px;right:14px;font-size:28px">🔒</div>':S.kids[k].lock?'<div style="position:absolute;top:12px;right:14px;font-size:22px">🔐</div>':''}
             <span class="emoji">${v.emoji}</span>${v.name}
             <small>Lv.${levelOf(S.kids[k].xp).lv} ${levelOf(S.kids[k].xp).name}<br>${scheduleOn(k).map(x=>(x.time?x.time+' ':'')+x.title.split(' (')[0]).join(' · ')}${scheduleOn(k).length?'<br>':''}${gradeOf(k)}학년 · 오늘 퀘스트 ${n}/${qs.length} · 보너스 ${S.kids[k].wallet}분</small></div>`;
         }).join('')}
       </div>
+      ${ownerAskHTML()}
       ${travelHTML()}
       ${raceHTML()}
       <div class="grid2"><button style="padding:18px;background:#8a5a2b" onclick="go('trips')">🏯 주말 탐험 여권 · 방문자 여권2 (${PASSPORT2.filter(p=>S.trips[p.id]).length}/24)</button>
@@ -226,6 +227,7 @@ const VIEWS = {
   },
 
   kid(kid){
+    if(lockedOut(kid)) return go('home');
     const v=KIDS[kid], d=dayOf(kid), qs=questsFor(kid), st=S.kids[kid];
     const allDone = qs.every(q=>d.done[q.id]);
     const notes = upcomingNotices(kid, 5);
@@ -250,7 +252,7 @@ const VIEWS = {
               <span class="muted">${questDesc(q)} · +${q.reward}분</span></div>
             ${d.done[q.id]?'':`<button onclick="startQuest('${kid}','${q.id}')">${q.type==='check'?'확인받기':q.type==='report'?'보기':'시작'}</button>`}
           </div>`).join('')}
-        <div class="row" style="margin-top:12px">${qs.some(q=>q.subject==='english')||st.prog.english?`<button class="small ghost" onclick="go('wordbook','${kid}')">📒 나만의 단어장</button>`:''}<button class="small ghost" onclick="go('notes','${kid}')">📝 독서 노트</button><button class="small ghost" onclick="go('report','${kid}')">📋 주간 리포트</button></div>
+        <div class="row" style="margin-top:12px">${qs.some(q=>q.subject==='english')||st.prog.english?`<button class="small ghost" onclick="go('wordbook','${kid}')">📒 나만의 단어장</button>`:''}<button class="small ghost" onclick="go('notes','${kid}')">📝 독서 노트</button><button class="small ghost" onclick="go('report','${kid}')">📋 주간 리포트</button><button class="small ghost" onclick="setLock('${kid}')">🔒 ${st.lock?'비밀번호 바꾸기':'내 비밀번호 만들기'}</button></div>
         ${allDone?`<p style="text-align:center;font-size:20px">🎉 오늘 퀘스트 전부 완료! 정말 멋져!</p>`:''}
       </div>
       <button style="width:100%;padding:16px;font-size:18px;background:#e08a00;margin-top:4px" onclick="go('facts','${kid}')">🤔 오늘의 재미있는 상식 ${d.facts?'✅':'(3장)'}</button>
@@ -304,6 +306,7 @@ const VIEWS = {
   },
 
   timer(kid, qid){
+    keepAwake(true);
     const q = S.settings.quests[kid].find(x=>x.id===qid);
     let left = q.minutes*60, paused=false;
     const draw = () => {
@@ -312,7 +315,7 @@ const VIEWS = {
         <div class="card" style="text-align:center">
           <div class="big" id="clock">${fmt(left)}</div>
           <div class="bar"><i id="prog" style="width:${(1-left/(q.minutes*60))*100}%"></i></div>
-          <p id="state" class="muted">${paused?'⏸ 다른 화면으로 나가서 멈췄어요. 계속하려면 아래 버튼!':'집중 중… 이 화면을 켜 두세요 📚'}</p>
+          <p id="state" class="muted">${paused?'⏸ 다른 화면으로 나가서 멈췄어요. 계속하려면 아래 버튼!':'집중 중… 📚 '+awakeNote()}</p>
           ${paused?`<button onclick="resumeTimer()">계속하기</button>`:''}
         </div>`;
     };
@@ -604,7 +607,10 @@ const PARENT = {
   },
 
   settings(){
-    $('#ptab').innerHTML = `<div class="card"><h2>규칙</h2>
+    $('#ptab').innerHTML = `<div class="card"><h2>🔒 이 기기 주인과 아이 비밀번호</h2>
+      <p class="muted">지금: <b>${ownerOf()==='all'?'아빠 기기 (둘 다 보기)':ownerOf()?KIDS[ownerOf()].name+'의 태블릿':'아직 안 정함'}</b>. 주인을 정하면 다른 아이의 기록은 이 기기에서 열리지 않아요.</p>
+      <div class="row">${Object.entries(KIDS).map(([k,v])=>`<button class="small ${ownerOf()===k?'':'ghost'}" onclick="setOwner('${k}')">${v.name}의 태블릿</button>`).join('')}<button class="small ${ownerOf()==='all'?'':'ghost'}" onclick="setOwner('all')">아빠 기기</button></div>
+      <div class="row" style="margin-top:10px">${Object.entries(KIDS).map(([k,v])=>S.kids[k].lock?`<button class="small ghost" onclick="S.kids['${k}'].lock='';save();notify('${v.name}의 비밀번호를 지웠어요.');go('parent','settings')">${v.name} 비밀번호 지우기</button>`:'').join('')}</div></div>` + `<div class="card"><h2>규칙</h2>
       <label>하루에 모을 수 있는 최대 보너스(분) — 패밀리 링크 기본 시간 위에 더해짐</label><input id="cap" type="number" value="${S.settings.dailyCap}">
       <label>3일 이상 연속 전부 완료 시 보너스(분)</label><input id="sb" type="number" value="${S.settings.streakBonus}">
       <label>아빠 PIN (숫자 6자리)</label><input id="pin" type="password" inputmode="numeric" placeholder="바꿀 때만 입력">
@@ -728,7 +734,7 @@ function mutate(fn){
 }
 // who: 아이 id(그 아이 몫) · 'both'(둘이 반반) · 없음(함께 모은 것)
 function creditMiles(k, x){ S.kids[k].miles=Math.max(0,(S.kids[k].miles||0)+x); S.milesBy ??= {}; const d=S.milesBy[today()] ??= {}; d[k]=Math.max(0,(d[k]||0)+x); }
-function weekMiles(k){ return weekDays().reduce((a,d)=>a+(S.milesBy?.[ymd(d)]?.[k]||0),0); }
+function weekMiles(k){ if(k===sibOf()) return S.sib&&S.sib.wk===weekId()?S.sib.miles:0; return weekDays().reduce((a,d)=>a+(S.milesBy?.[ymd(d)]?.[k]||0),0); }
 function raceHTML(){
   const ks=Object.keys(KIDS), wm=ks.map(weekMiles), top=Math.max(...wm), goal=Math.max(150, Math.ceil((top+20)/50)*50);
   const lead = wm[0]===wm[1] ? (top?'지금은 동점! 누가 먼저 앞서 갈까?':'이번 주 레이스 시작! 퀘스트, 습관, 상식으로 마일을 모아요') : `${KIDS[ks[wm[0]>wm[1]?0:1]].name}이(가) ${Math.abs(wm[0]-wm[1])}마일 앞서고 있어요!`;
@@ -737,7 +743,8 @@ function raceHTML(){
       return `<div class="lane"><div class="lname" style="color:${v.color}">${v.name} ${wm[i]===top&&top>0&&wm[0]!==wm[1]?'👑':''}</div>
         <div class="track"><i style="width:${pct}%;background:${v.hex}"></i><span class="runner" style="left:${pct}%">${v.emoji}</span><span class="flag">🏁</span></div>
         <b class="lnum">${wm[i]}</b></div>`; }).join('')}
-    <p class="muted" style="margin:8px 0 0">${lead} · 결승선 ${goal}마일 · 지금까지 ${ks.map(k=>`${KIDS[k].name} ${(S.kids[k].miles||0).toLocaleString()}`).join(' / ')}마일</p>
+    <p class="muted" style="margin:8px 0 0">${lead} · 결승선 ${goal}마일 · 지금까지 ${ks.map(k=>`${KIDS[k].name} ${Math.round(k===sibOf()?(S.sib?.total||0):(S.kids[k].miles||0)).toLocaleString()}`).join(' / ')}마일</p>
+    ${sibOf()?`<div class="row" style="margin-top:8px"><button class="small ghost" onclick="updateSib()">🔄 ${KIDS[sibOf()].name} 마일 맞추기 (아빠 PIN)</button><span class="muted">${S.sib?`${S.sib.at.slice(5)}에 맞춤`:'기록은 태블릿마다 따로라서, 상대 태블릿 숫자를 넣어 줘야 해요'}</span></div>`:''}
     <p class="muted" style="margin:4px 0 0">누가 이겨도 모은 마일은 전부 가족 여행에 합쳐져요 ✈️</p></div>`;
 }
 function addMiles(n, who){
@@ -1003,20 +1010,20 @@ function askText(msg, placeholder=''){
     const i=o.querySelector('.mtxt'); setTimeout(()=>i.focus(),50);
     o.querySelector('.mno').onclick=()=>{o.remove();res(null)}; o.querySelector('.myes').onclick=()=>{o.remove();res(i.value.trim())}; });
 }
-function askPin(ok, msg='아빠 PIN을 입력하세요'){
+function codePad(msg, isOk, maxLen, note, ok, isWrong){
   let v='';
-  const o=modal(`<p style="font-size:18px;margin:0 0 6px">🔒 ${esc(msg)}</p>
-    ${S.pin==='000000'?'<p class="muted" style="margin:0">처음 PIN: 000000 (설정에서 꼭 바꾸세요)</p>':''}
+  const o=modal(`<p style="font-size:18px;margin:0 0 6px">🔒 ${esc(msg)}</p>${note?`<p class="muted" style="margin:0">${esc(note)}</p>`:''}
     <div class="pindots"></div>
     <div class="pinpad">${[1,2,3,4,5,6,7,8,9,'취소',0,'←'].map(k=>`<button data-k="${k}" class="${typeof k==='number'?'':'ghost'}">${k}</button>`).join('')}</div>
     <button class="pinok" style="width:100%;margin-top:10px">확인</button>`);
-  const dots=o.querySelector('.pindots'), draw=()=>{ dots.textContent = v ? '●'.repeat(v.length) : '· · · · · ·'; };
-  const submit=()=>{ if(v===S.pin){ o.remove(); ok(); } else { v=''; draw(); dots.textContent='PIN이 틀렸어요'; } };
+  const dots=o.querySelector('.pindots'), draw=()=>{ dots.textContent = v ? '●'.repeat(v.length) : Array(maxLen).fill('·').join(' '); };
+  const submit=()=>{ if(isOk(v)){ o.remove(); ok(v); } else { v=''; draw(); dots.textContent='번호가 틀렸어요'; } };
   draw();
   o.querySelectorAll('.pinpad button').forEach(b=>b.onclick=()=>{ const k=b.dataset.k;
-    if(k==='취소') return o.remove(); if(k==='←') v=v.slice(0,-1); else if(v.length<6) v+=k; draw(); if(v.length===S.pin.length && v===S.pin) submit(); });
+    if(k==='취소') return o.remove(); if(k==='←') v=v.slice(0,-1); else if(v.length<maxLen) v+=k; draw(); if(isOk(v) || v.length>=maxLen || (isWrong&&isWrong(v))) submit(); });
   o.querySelector('.pinok').onclick=submit;
 }
+function askPin(ok, msg='아빠 PIN을 입력하세요'){ codePad(msg, v=>v===S.pin, 6, S.pin==='000000'?'처음 PIN: 000000 (설정에서 꼭 바꾸세요)':'', ()=>ok()); }
 function celebrate(){
   const em=['🎉','⭐','🎊','✨','🏆','💫','🌟'], box=document.createElement('div'); box.className='confetti';
   for(let i=0;i<28;i++){ const s=document.createElement('span'); s.textContent=em[i%em.length];
@@ -1110,11 +1117,12 @@ VIEWS.famread = function(){
     <div class="card"><h2>최근 7일 가족 독서 (분)</h2>${barChart(fv,labs,'#1f9d6b','분',20)}</div>`;
 };
 VIEWS.famtimer = function(){
+  keepAwake(true);
   const sel=VIEWS.famread.sel; let left=sel.min*60, paused=false;
   const draw=()=>{ $('#app').innerHTML = `<div class="card" style="text-align:center;background:#eefaf4">
       <h2>📚 가족 독서시간</h2><div class="big" id="clock">${fmt(left)}</div>
       <div class="bar"><i id="prog" style="width:${(1-left/(sel.min*60))*100}%;background:var(--ok)"></i></div>
-      <p class="muted">${paused?'⏸ 화면을 나가서 멈췄어요.':'쉿! 모두 책 읽는 중… 🤫'}</p>
+      <p class="muted">${paused?'⏸ 화면을 나가서 멈췄어요.':'쉿! 모두 책 읽는 중… 🤫 '+awakeNote()}</p>
       ${paused?'<button onclick="resumeTimer()">계속하기</button>':''}
       <p><button class="ghost small" onclick="go('famread')">그만하기</button></p></div>`; };
   window.resumeTimer=()=>{ paused=false; draw(); }; draw();
@@ -1814,6 +1822,51 @@ function videoHTML(p){
 function videoDone(id){ askPin(()=>mutate(()=>{ if(!S.trips[id]||S.trips[id].video) return ''; S.trips[id].video=true; let m=addMiles(10,'both'); for(const k of Object.keys(KIDS)) m+=addXP(k,15); return m; })
   .then(msg=>{ notify('🎥 설명 영상 완료! +10마일'+msg); go('place',id); }), '설명 영상 확인: 아빠 PIN'); }
 
+/* ---------- 🔒 내 태블릿, 내 기록: 기기 주인과 아이 비밀번호 ---------- */
+const UNLOCKED = {};
+let curViewName='home';
+const ownerOf = () => S.settings.owner || null;            // 'gaon' | 'doyoung' | 'all'(아빠 기기) | null(아직 안 정함)
+const lockedOut = kid => ownerOf() && ownerOf()!=='all' && ownerOf()!==kid;
+function openKid(kid){
+  if(lockedOut(kid)) return notify(`여기는 ${KIDS[ownerOf()].name}의 태블릿이에요. ${KIDS[kid].name}의 기록은 ${KIDS[kid].name} 태블릿에서만 열 수 있어요.`);
+  const lock=S.kids[kid].lock;
+  if(!lock || UNLOCKED[kid]) return go('kid',kid);
+  codePad(`${KIDS[kid].name}의 비밀번호`, v=>v===lock || v===S.pin, 6, '4자리 비밀번호를 눌러요', ()=>{ UNLOCKED[kid]=true; go('kid',kid); }, v=>v.length===4 && !S.pin.startsWith(v));
+}
+function setLock(kid){
+  codePad('새 비밀번호 4자리를 눌러요', v=>v.length===4, 4, '나만 아는 숫자로! 잊어버리면 아빠가 지워 줄 수 있어요', a=>
+    codePad('한 번 더 눌러요', v=>v.length===4, 4, '', b=>{ if(a!==b) return notify('두 번이 서로 달라요. 다시 해 볼까요?');
+      S.kids[kid].lock=a; UNLOCKED[kid]=true; save(); notify('🔒 비밀번호를 만들었어요. 이제 내 기록은 비밀번호가 있어야 열려요.'); go('kid',kid); }));
+}
+function setOwner(v){ S.settings.owner=v; save(); go(curViewName==='parent'?'parent':'home', ...(curViewName==='parent'?['settings']:[])); }
+function ownerAskHTML(){
+  if(ownerOf()) return '';
+  return `<div class="card" style="background:#fff8ea"><h2>🔒 이 기기는 누구 것인가요?</h2><p class="muted">한 번 정하면 다른 아이의 기록은 이 기기에서 열 수 없어요. (아빠 PIN 필요)</p>
+    <div class="row">${Object.entries(KIDS).map(([k,v])=>`<button onclick="askPin(()=>setOwner('${k}'))">${v.name}의 태블릿</button>`).join('')}<button class="ghost" onclick="askPin(()=>setOwner('all'))">아빠 기기 (둘 다 보기)</button></div></div>`;
+}
+// 3분 넘게 다른 화면에 있었으면 다시 잠그기
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) window._hidAt=Date.now(); else if(window._hidAt && Date.now()-window._hidAt>180000){ for(const k in UNLOCKED) delete UNLOCKED[k];
+  if(['kid','growth','notes','wordbook','report','facts'].includes(curViewName) && Object.values(S.kids).some(k=>k.lock)) go('home'); } });
+
+/* ---------- 💡 책 읽는 동안 화면 켜 두기 ---------- */
+let _wake=null, _wantAwake=false;
+async function keepAwake(on){
+  _wantAwake=on;
+  try{ if(on){ if('wakeLock' in navigator && !_wake){ _wake=await navigator.wakeLock.request('screen'); _wake.addEventListener('release',()=>{ _wake=null; }); } }
+       else if(_wake){ const w=_wake; _wake=null; await w.release(); } }catch(e){ _wake=null; }
+}
+document.addEventListener('visibilitychange',()=>{ if(!document.hidden && _wantAwake) keepAwake(true); });
+const awakeNote = () => 'wakeLock' in navigator ? '💡 읽는 동안 화면이 꺼지지 않게 켜 두었어요.' : '💡 화면이 꺼지면 타이머가 멈춰요. 태블릿 설정에서 화면 자동 꺼짐 시간을 30분으로 바꿔 주세요.';
+
+/* ---------- 🔄 다른 태블릿의 마일 맞추기 (기록은 태블릿마다 따로 저장돼요) ---------- */
+function sibOf(){ const own=ownerOf(); return own&&own!=='all' ? Object.keys(KIDS).find(k=>k!==own) : null; }
+function updateSib(){
+  const sib=sibOf(); if(!sib) return;
+  askPin(()=>askText(`${KIDS[sib].name} 태블릿의 레이스에 보이는 이번 주 마일 숫자를 적어 주세요`,'예: 42').then(a=>{ if(a===null) return; const wk=parseInt(a,10); if(isNaN(wk)) return notify('숫자로 적어 주세요.');
+    askText(`${KIDS[sib].name} 태블릿의 "지금까지" 마일 숫자도 적어 주세요 (모르면 비워 두세요)`,'예: 180').then(t=>{ const tot=parseInt(t,10);
+      S.sib={wk:weekId(), miles:wk, total:isNaN(tot)?Math.max(S.sib?.total||0,wk):tot, at:today()}; save(); go(curViewName==='board'?'board':'home'); }); }), '마일 맞추기: 아빠 PIN');
+}
+
 /* ---------- 👀 평일 프로그램 미리보기 (기록 안 됨) ---------- */
 function startPreview(day){
   PREVIEW={day, snap:JSON.stringify(S)};
@@ -1832,7 +1885,7 @@ function download(name, text, type){ const a=document.createElement('a'); a.href
 
 
 /* ===== 공개 주소용: 이름은 코드에 없고, 각 기기에서 처음 한 번 입력 ===== */
-const APP_VERSION = '2026-11-28.978';
+const APP_VERSION = '2026-11-29.169';
 function realNames(t){ const n=(S.settings&&S.settings.names)||{}; return t.replace(/아이1/g, n.gaon||'첫째').replace(/아이2/g, n.doyoung||'둘째'); }
 function fixNames(node){
   if(node.nodeType===3){ if(node.nodeValue.includes('아이')){ const t=realNames(node.nodeValue); if(t!==node.nodeValue) node.nodeValue=t; } return; }
@@ -1862,6 +1915,15 @@ const _pset=PARENT.settings; PARENT.settings=function(){ _pset();
   $('#ptab').insertAdjacentHTML('beforeend', `<div class="card"><h2>앱 정보</h2><p class="muted">버전 ${APP_VERSION} · 인터넷에 연결되면 자동으로 새 버전이 됩니다.</p>
     <button class="ghost small" onclick="S.settings.names=null;save();go('home')">이름·설정 코드 다시 입력</button></div>`); };
 if('serviceWorker' in navigator && /^https?:/.test(location.protocol)) navigator.serviceWorker.register('sw.js').catch(()=>{});
+// 새 버전이 올라오면 화면 위에 알려 주기 (퀴즈 중에 갑자기 바뀌지 않도록 버튼으로)
+async function checkUpdate(){
+  try{ const j=await (await fetch('version.json?'+Date.now(),{cache:'no-store'})).json();
+    if(j.v && j.v!==APP_VERSION && !document.getElementById('upbar')){ const b=document.createElement('div'); b.id='upbar';
+      b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:45;background:#1f9d6b;color:#fff;padding:10px;text-align:center;font-size:15px';
+      b.innerHTML='✨ 새 버전이 있어요 <button class="small" style="background:#fff;color:#22262e;margin-left:8px" onclick="location.reload()">지금 업데이트</button>'; document.body.appendChild(b); } }catch(e){}
+}
+if(/^https?:/.test(location.protocol)){ checkUpdate(); document.addEventListener('visibilitychange',()=>{ if(!document.hidden) checkUpdate(); }); }
+
 
 // 시작: 놀이시간이 진행 중이었으면 이어서 보여주기
 if(S.session && S.session.endAt > Date.now()) go('play', S.session.kid);
