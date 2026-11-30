@@ -244,6 +244,7 @@ const VIEWS = {
       ${d.car?`<div class="notice" style="border-color:var(--doyoung);background:#eef6ff">🚗 오늘 이동 보너스 <b>+${d.car}분</b> 받았어요! (차 안에서 쓰는 시간)</div>`:''}
       ${scheduleHTML(kid)}
       ${schoolCardHTML(kid)}
+      ${dictCardHTML(kid)}
       ${notes.length?`<div class="card"><h2>🎒 잊지 마!</h2>${notes.map(noticeHTML).join('')}</div>`:''}
       <div class="card">
         ${qs.map(q=>`
@@ -1869,7 +1870,7 @@ function updateSib(){
 }
 
 /* ---------- 🍚 급식 · 📒 알림장 (날짜별). 내용은 이 기기 안에만 저장돼요 ---------- */
-function ensureSchool(s){ s.meals ??= {}; s.diary ??= {}; for(const k of Object.keys(KIDS)) s.diary[k] ??= {}; return s; }
+function ensureSchool(s){ s.meals ??= {}; s.diary ??= {}; s.dictation ??= {}; for(const k of Object.keys(KIDS)) s.diary[k] ??= {}; return s; }
 const dayLabel = ds => { const d=new Date(ds); return `${d.getMonth()+1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`; };
 function addDays(ds, n){ const d=new Date(ds); d.setDate(d.getDate()+n); return ymd(d); }
 // 오후 2시부터는 "다음 등교일"을 보여 줘요 (전날 저녁에 미리 보기)
@@ -1928,9 +1929,54 @@ function importSchool(){
   for(const [d,list] of Object.entries(j.meals||{})) if(/^\d{4}-\d{2}-\d{2}$/.test(d) && Array.isArray(list)){ S.meals[d]=list.map(String); nm++; }
   const names={}; for(const [k,v] of Object.entries(KIDS)) names[v.name]=k;
   (j.diary||[]).forEach((x,i)=>{ const k=KIDS[x.kid]?x.kid:names[x.kid]; if(!k || !x.date || !x.text) return; const arr=(S.diary[k][x.date] ??= []); if(!arr.some(a=>a.t===x.text)){ arr.push({id:'c'+Date.now()+i, t:String(x.text), done:false}); nd++; } });
+  let ndc=0; for(const x of [].concat(j.dictation||[])){ const k=KIDS[x.kid]?x.kid:names[x.kid]; if(k && Array.isArray(x.list)){ S.dictation[k]={title:String(x.title||''), date:x.date||'', list:x.list.map(String), wrong:[]}; ndc++; } }
   for(const d of Object.keys(S.meals)) if(d<addDays(today(),-40)) delete S.meals[d];
-  save(); notify(`급식 ${nm}일치, 알림장 ${nd}개를 넣었어요.`); go('parent','school');
+  save(); notify(`급식 ${nm}일치, 알림장 ${nd}개${ndc?', 받아쓰기 '+ndc+'개':''}를 넣었어요.`); go('parent','school');
 }
+
+/* ---------- ✏️ 받아쓰기 연습: 듣고 → 연습장에 쓰고 → 정답과 비교 ---------- */
+function speakKo(text){ try{ if(!('speechSynthesis' in window)) return false; speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text); u.lang='ko-KR'; u.rate=.75; speechSynthesis.speak(u); return true; }catch(e){ return false; } }
+function dictCardHTML(kid){
+  const dc=S.dictation?.[kid]; if(!dc || !dc.list?.length) return '';
+  const dd=dc.date?dday(dc.date):null; if(dd!==null && dd<-1) return '';
+  return `<div class="card" style="background:#fff8ea"><div class="row between"><h2 style="margin:0">✏️ 받아쓰기 ${esc(dc.title||'')}</h2>${dd!==null&&dd>=0?`<span class="pill" style="background:#e08a00;color:#fff">${dd===0?'오늘 시험!':'시험 D-'+dd}</span>`:''}</div>
+    <p class="muted" style="margin:6px 0 10px">${dc.list.length}문장 · 듣고 쓰고 스스로 채점해요${dc.best!=null?` · 지난번 ${dc.best}/${dc.list.length}`:''}${dc.wrong?.length?` · 다시 볼 것 ${dc.wrong.length}개`:''}</p>
+    <div class="row"><button onclick="go('dict','${kid}')">🔊 전체 연습</button>${dc.wrong?.length?`<button class="ghost" onclick="go('dict','${kid}','wrong')">틀린 것만 다시</button>`:''}<button class="ghost" onclick="go('dict','${kid}','view')">문장 보기</button></div></div>`;
+}
+VIEWS.dict = function(kid, mode){
+  const dc=S.dictation[kid], all=dc.list.map((t,i)=>({t,i}));
+  if(mode==='view'){
+    $('#app').innerHTML = `<div class="topbar"><button class="ghost small" onclick="go('kid','${kid}')">← 퀘스트로</button><span class="pill">✏️ ${esc(dc.title||'받아쓰기')}</span></div><h1>문장 보고 따라 쓰기</h1>
+      <div class="card">${all.map(x=>`<div class="row" style="flex-wrap:nowrap;padding:8px 0;border-bottom:1px solid var(--line)"><b style="width:34px">${x.i+1}</b><span style="flex:1;font-size:22px;letter-spacing:1px">${esc(x.t)}</span><button class="small ghost" data-s="${esc(x.t)}">🔊</button></div>`).join('')}</div>${padHTML(340,'따라 쓰기 (띄어쓰기도 똑같이)')}`;
+    initPads(); document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>speakKo(b.dataset.s)); return;
+  }
+  const list = mode==='wrong' ? all.filter(x=>dc.wrong.includes(x.i)) : all; let n=0; const wrong=[];
+  const step=()=>{
+    if(n>=list.length) return done();
+    const x=list[n];
+    $('#app').innerHTML = `<div class="topbar"><button class="ghost small" onclick="go('kid','${kid}')">← 그만하기</button><span class="pill">${n+1} / ${list.length}</span></div>
+      <div class="card" style="text-align:center"><div style="font-size:40px;font-weight:800">${x.i+1}번</div>
+        <button id="hear" style="font-size:24px;padding:16px 30px;margin:10px 0">🔊 듣기</button>
+        <p class="muted">${canSpeak()?'잘 듣고 아래 연습장에 써요. 여러 번 들어도 돼요.':'소리가 안 나는 기기예요. 아빠가 문장을 불러 주세요.'}</p>
+        <div id="ans" class="hidden" style="font-size:28px;font-weight:700;letter-spacing:2px;background:#fff8ea;border-radius:14px;padding:14px;margin:10px 0">${esc(x.t).replace(/ /g,'<span style="color:#e08a00">∨</span>')}</div>
+        <div class="row" style="justify-content:center"><button id="show" class="ghost">다 썼어요 → 정답 보기</button>
+          <button id="ok" class="hidden" style="background:var(--ok)">⭕ 맞았어요</button><button id="no" class="hidden" style="background:var(--bad)">❌ 틀렸어요</button></div>
+        <p id="hint" class="muted hidden">글자와 띄어쓰기(∨), 마침표까지 똑같은지 비교해요.</p></div>${padHTML(300)}`;
+    initPads(); speakKo(x.t); $('#hear').onclick=()=>speakKo(x.t);
+    $('#show').onclick=()=>{ ['ans','ok','no','hint'].forEach(i=>$('#'+i).classList.remove('hidden')); $('#show').classList.add('hidden'); };
+    $('#ok').onclick=()=>{ n++; step(); }; $('#no').onclick=()=>{ wrong.push(x.i); n++; step(); };
+  };
+  const done=()=>{
+    const sc=list.length-wrong.length, d=dayOf(kid); let msg='';
+    if(mode==='wrong') dc.wrong=dc.wrong.filter(i=>wrong.includes(i)); else { dc.wrong=wrong; dc.best=sc; }
+    if(!d.dict){ d.dict=true; msg='✈️ 여행 +3마일'+addMiles(3,kid)+addXP(kid,8); }
+    save(); if(!wrong.length) celebrate();
+    $('#app').innerHTML = `<div class="card" style="text-align:center"><div style="font-size:70px">${wrong.length?'💪':'🏆'}</div><h1>${list.length}문장 중 ${sc}문장 맞았어요!</h1><p style="white-space:pre-line">${esc(msg)}</p>
+      ${wrong.length?`<div style="text-align:left;background:#fff8ea;border-radius:14px;padding:12px"><b>다시 볼 문장</b>${wrong.map(i=>`<div style="font-size:20px;margin-top:8px">${i+1}. ${esc(dc.list[i])}</div>`).join('')}</div>`:'<p>전부 맞았어요. 시험도 자신 있게!</p>'}
+      <div class="row" style="justify-content:center;margin-top:12px">${wrong.length?`<button onclick="go('dict','${kid}','wrong')">틀린 것만 다시</button>`:''}<button class="ghost" onclick="go('kid','${kid}')">퀘스트 목록</button></div></div>`;
+  };
+  step();
+};
 
 /* ---------- 👀 평일 프로그램 미리보기 (기록 안 됨) ---------- */
 function startPreview(day){
@@ -1950,7 +1996,7 @@ function download(name, text, type){ const a=document.createElement('a'); a.href
 
 
 /* ===== 공개 주소용: 이름은 코드에 없고, 각 기기에서 처음 한 번 입력 ===== */
-const APP_VERSION = '2026-11-30.841';
+const APP_VERSION = '2026-11-30.773';
 function realNames(t){ const n=(S.settings&&S.settings.names)||{}; return t.replace(/아이1/g, n.gaon||'첫째').replace(/아이2/g, n.doyoung||'둘째'); }
 function fixNames(node){
   if(node.nodeType===3){ if(node.nodeValue.includes('아이')){ const t=realNames(node.nodeValue); if(t!==node.nodeValue) node.nodeValue=t; } return; }
