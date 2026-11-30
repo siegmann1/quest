@@ -243,6 +243,7 @@ const VIEWS = {
       </div>
       ${d.car?`<div class="notice" style="border-color:var(--doyoung);background:#eef6ff">🚗 오늘 이동 보너스 <b>+${d.car}분</b> 받았어요! (차 안에서 쓰는 시간)</div>`:''}
       ${scheduleHTML(kid)}
+      ${schoolCardHTML(kid)}
       ${notes.length?`<div class="card"><h2>🎒 잊지 마!</h2>${notes.map(noticeHTML).join('')}</div>`:''}
       <div class="card">
         ${qs.map(q=>`
@@ -350,7 +351,7 @@ const VIEWS = {
   },
 
   parent(tab='today'){
-    const tabs = {today:'오늘 현황', notices:'📌 학교 알림', quests:'퀘스트 설정', content:'문제 넣기', family:'✈️ 여행·습관', history:'기록', settings:'설정'};
+    const tabs = {today:'오늘 현황', school:'📒 알림장·급식', notices:'📌 학교 알림', quests:'퀘스트 설정', content:'문제 넣기', family:'✈️ 여행·습관', history:'기록', settings:'설정'};
     $('#app').innerHTML = `
       <div class="topbar"><button class="ghost small" onclick="go('home')">← 처음으로</button><b>아빠 메뉴</b></div>
       <div class="tabs">${Object.entries(tabs).map(([k,t])=>`<button class="${k===tab?'on':''}" onclick="go('parent','${k}')">${t}</button>`).join('')}</div>
@@ -529,7 +530,7 @@ function exportICS(list){
 /* ---------------- 부모 탭 ---------------- */
 const PARENT = {
   today(){
-    $('#ptab').innerHTML = `<div class="card" style="background:#f3f0ff"><h2>👀 평일 프로그램 미리보기</h2>
+    $('#ptab').innerHTML = (mealsStatus().left<3?`<div class="notice soon">🍚 급식표가 ${mealsStatus().last?'곧 끝나요':'아직 없어요'}. 새 급식표를 받으면 Claude에게 보내 주세요. <button class="small" onclick="go('parent','school')">알림장·급식 열기</button></div>`:'') + `<div class="card" style="background:#f3f0ff"><h2>👀 평일 프로그램 미리보기</h2>
         <p class="muted">요일을 누르면 그날의 수업과 퀘스트를 직접 해볼 수 있어요. 미리보기에서 한 것은 기록되지 않고, 보너스 시간도 쌓이지 않아요.</p>
         <div class="row">${['월','화','수','목','금'].map((d,i)=>`<button class="small" onclick="startPreview(${i})">${d}요일</button>`).join('')}</div></div>
       <div class="card" style="background:#eef6ff"><h2>🚗 차 타고 이동할 때 보너스</h2>
@@ -722,7 +723,7 @@ function ensureExtras(s){
   for(const k of Object.keys(s.settings.habits||{})) for(const h of s.settings.habits[k]) h.title=h.title.replace('아빠랑','아빠랑');
   if((s.qv||0)<2){ s.settings.quests=JSON.parse(JSON.stringify(DEFAULT_QUESTS)); s.qv=2; }
   s.settings.examGoal ??= {kid:'gaon', title:'한국사능력검정시험 (기본)', date:''};
-  ensureLessons(s);
+  ensureLessons(s); ensureSchool(s);
   for(const k of Object.keys(KIDS)){ s.kids[k].histTotal ??= 0; s.kids[k].histRight ??= 0; }
   s.settings.schedule ??= JSON.parse(JSON.stringify(DEFAULT_SCHEDULE));
   return s;
@@ -1867,6 +1868,70 @@ function updateSib(){
       S.sib={wk:weekId(), miles:wk, total:isNaN(tot)?Math.max(S.sib?.total||0,wk):tot, at:today()}; save(); go(curViewName==='board'?'board':'home'); }); }), '마일 맞추기: 아빠 PIN');
 }
 
+/* ---------- 🍚 급식 · 📒 알림장 (날짜별). 내용은 이 기기 안에만 저장돼요 ---------- */
+function ensureSchool(s){ s.meals ??= {}; s.diary ??= {}; for(const k of Object.keys(KIDS)) s.diary[k] ??= {}; return s; }
+const dayLabel = ds => { const d=new Date(ds); return `${d.getMonth()+1}월 ${d.getDate()}일 (${'일월화수목금토'[d.getDay()]})`; };
+function addDays(ds, n){ const d=new Date(ds); d.setDate(d.getDate()+n); return ymd(d); }
+// 오후 2시부터는 "다음 등교일"을 보여 줘요 (전날 저녁에 미리 보기)
+function targetDay(){
+  const t=today(), late=new Date().getHours()>=14;
+  let d = late ? addDays(t,1) : t;
+  for(let i=0;i<10;i++){ const wd=new Date(d).getDay(); if(S.meals[d] || (wd!==0&&wd!==6)) break; d=addDays(d,1); }
+  return d;
+}
+const relDay = ds => ds===today()?'오늘':ds===addDays(today(),1)?'내일':dayLabel(ds);
+function schoolCardHTML(kid){
+  const d=targetDay(), meal=S.meals[d], items=S.diary[kid][d]||[], rel=relDay(d);
+  return `<div class="card" style="background:#f0f9f4"><div class="row between"><h2 style="margin:0">📒 ${rel} 학교 준비</h2><button class="small ghost" onclick="go('diary','${kid}','${d}')">알림장 열기 ›</button></div>
+    <p class="muted" style="margin:4px 0 8px">${dayLabel(d)}</p>
+    ${items.length?items.map(it=>`<button class="${it.done?'':'ghost'}" style="display:block;width:100%;text-align:left;margin:6px 0;${it.done?'background:var(--ok)':''}" onclick="toggleDiary('${kid}','${d}','${it.id}','kid')">${it.done?'✅':'⬜'} ${esc(it.t)}</button>`).join(''):'<p class="muted" style="margin:0">알림장에 적힌 것이 없어요. 챙길 것이 있으면 "알림장 열기"에서 적어요.</p>'}
+    <div style="margin-top:10px;padding-top:10px;border-top:1px dashed var(--line)"><b>🍚 ${rel} 급식</b><br>${meal?`<span style="line-height:1.8">${meal.map(esc).join(' · ')}</span>`:'<span class="muted">급식표가 없는 날이에요.</span>'}</div></div>`;
+}
+function toggleDiary(kid, d, id, back){ const it=(S.diary[kid][d]||[]).find(x=>x.id===id); if(it){ it.done=!it.done; save(); } back==='kid'?go('kid',kid):go('diary',kid,d); }
+function addDiary(kid, d){ const v=$('#dn').value.trim(); if(!v) return; (S.diary[kid][d] ??= []).push({id:'n'+Date.now(), t:v, done:false}); save(); go('diary',kid,d); }
+function delDiary(kid, d, id){ S.diary[kid][d]=(S.diary[kid][d]||[]).filter(x=>x.id!==id); if(!S.diary[kid][d].length) delete S.diary[kid][d]; save(); go('diary',kid,d); }
+VIEWS.diary = function(kid, d=targetDay()){
+  if(typeof lockedOut==='function' && lockedOut(kid)) return go('home');
+  const v=KIDS[kid], items=S.diary[kid][d]||[], meal=S.meals[d];
+  const dates=Object.keys(S.diary[kid]).filter(x=>x>=addDays(today(),-1)).sort().slice(0,8);
+  $('#app').innerHTML = `<div class="topbar"><button class="ghost small" onclick="go('kid','${kid}')">← 퀘스트로</button><span class="pill">${relDay(d)}</span></div>
+    <h1 style="color:${v.color}">📒 ${v.name}의 알림장</h1>
+    <div class="row between" style="margin:8px 0"><button class="small ghost" onclick="go('diary','${kid}','${addDays(d,-1)}')">‹ 전날</button><b style="font-size:20px">${dayLabel(d)}</b><button class="small ghost" onclick="go('diary','${kid}','${addDays(d,1)}')">다음 날 ›</button></div>
+    <div class="card"><h2>챙길 것 · 할 일</h2>
+      ${items.length?items.map(it=>`<div class="row" style="flex-wrap:nowrap;margin:6px 0"><button class="${it.done?'':'ghost'}" style="flex:1;text-align:left;${it.done?'background:var(--ok)':''}" onclick="toggleDiary('${kid}','${d}','${it.id}')">${it.done?'✅':'⬜'} ${esc(it.t)}</button><button class="small ghost" onclick="delDiary('${kid}','${d}','${it.id}')">🗑</button></div>`).join(''):'<p class="muted">아직 적힌 것이 없어요.</p>'}
+      <div class="row" style="flex-wrap:nowrap;margin-top:12px"><input id="dn" placeholder="예: 리코더 가져가기, 수학익힘책 32쪽" onkeydown="if(event.key==='Enter')addDiary('${kid}','${d}')"><button onclick="addDiary('${kid}','${d}')" style="white-space:nowrap">+ 적기</button></div></div>
+    <div class="card"><h2>🍚 이날 급식</h2>${meal?meal.map(m=>`<div style="font-size:19px;line-height:1.9">${m.startsWith('(')?'<span class="muted">자율 '+esc(m)+'</span>':'• '+esc(m)}</div>`).join(''):'<p class="muted">급식표가 없는 날이에요.</p>'}</div>
+    ${dates.length?`<div class="card"><h2>다가오는 알림장</h2>${dates.map(x=>`<div class="row between" style="padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer" onclick="go('diary','${kid}','${x}')"><span>${dayLabel(x)}</span><span class="muted">${S.diary[kid][x].filter(i=>i.done).length}/${S.diary[kid][x].length} 완료 ›</span></div>`).join('')}</div>`:''}`;
+};
+function mealsStatus(){ const ks=Object.keys(S.meals).sort(), last=ks[ks.length-1]; return {first:ks[0], last, left:last?dday(last):-999}; }
+PARENT.school = function(){
+  const ms=mealsStatus();
+  $('#ptab').innerHTML = `
+    <div class="card" style="${ms.left<3?'background:#fff0f0':''}"><h2>🍚 급식표</h2>
+      <p>${ms.last?`들어 있는 급식표: <b>${dayLabel(ms.first)} ~ ${dayLabel(ms.last)}</b>`:'아직 급식표가 없어요.'}</p>
+      ${ms.left<3?'<p><b>급식표가 곧 끝나요(또는 없어요).</b> 학교에서 새 급식표를 받으면 Claude에게 보내고, 받은 코드를 아래에 붙여넣어 주세요.</p>':''}
+      <label>Claude가 준 급식·알림장 코드 붙여넣기</label><textarea id="sc_in" placeholder='{"meals":{"2026-12-01":["..."]},"diary":[...]}'></textarea>
+      <div class="row" style="margin-top:8px"><button onclick="importSchool()">넣기</button></div></div>
+    <div class="card"><h2>📒 알림장에 직접 적기</h2>
+      <div class="grid2"><div><label>날짜 (챙겨 가야 하는 날)</label><input id="sd_d" type="date" value="${targetDay()}"></div>
+        <div><label>누구</label><div class="row">${Object.entries(KIDS).filter(([k])=>!lockedOut(k)).map(([k,v])=>`<label style="margin:0;color:var(--ink)"><input type="checkbox" class="sd_k" value="${k}" checked style="width:auto"> ${v.name}</label>`).join('')}</div></div></div>
+      <label>내용</label><input id="sd_t" placeholder="예: 체육복 입고 가기">
+      <div class="row" style="margin-top:10px"><button onclick="addDiaryParent()">추가</button></div></div>
+    ${Object.entries(KIDS).filter(([k])=>!lockedOut(k)).map(([k,v])=>{ const ds=Object.keys(S.diary[k]).filter(x=>x>=today()).sort();
+      return `<div class="card"><h2 style="color:${v.color}">${v.emoji} ${v.name} 알림장</h2>${ds.length?ds.map(x=>`<p style="margin:8px 0"><b>${dayLabel(x)}</b><br>${S.diary[k][x].map(i=>`${i.done?'✅':'⬜'} ${esc(i.t)}`).join('<br>')}</p>`).join(''):'<p class="muted">다가오는 알림장이 없어요.</p>'}</div>`; }).join('')}`;
+};
+function addDiaryParent(){ const d=$('#sd_d').value, t=$('#sd_t').value.trim(), ks=[...document.querySelectorAll('.sd_k:checked')].map(x=>x.value); if(!d||!t||!ks.length) return notify('날짜, 내용, 아이를 확인해 주세요.');
+  ks.forEach((k,i)=>(S.diary[k][d] ??= []).push({id:'n'+Date.now()+i, t, done:false})); save(); go('parent','school'); }
+function importSchool(){
+  let j; try{ j=JSON.parse($('#sc_in').value.trim().replace(/^```(json)?|```$/gm,'')); }catch(e){ return notify('코드를 읽을 수 없어요. { 부터 } 까지 전부 복사했는지 확인해 주세요.'); }
+  let nm=0, nd=0;
+  for(const [d,list] of Object.entries(j.meals||{})) if(/^\d{4}-\d{2}-\d{2}$/.test(d) && Array.isArray(list)){ S.meals[d]=list.map(String); nm++; }
+  const names={}; for(const [k,v] of Object.entries(KIDS)) names[v.name]=k;
+  (j.diary||[]).forEach((x,i)=>{ const k=KIDS[x.kid]?x.kid:names[x.kid]; if(!k || !x.date || !x.text) return; const arr=(S.diary[k][x.date] ??= []); if(!arr.some(a=>a.t===x.text)){ arr.push({id:'c'+Date.now()+i, t:String(x.text), done:false}); nd++; } });
+  for(const d of Object.keys(S.meals)) if(d<addDays(today(),-40)) delete S.meals[d];
+  save(); notify(`급식 ${nm}일치, 알림장 ${nd}개를 넣었어요.`); go('parent','school');
+}
+
 /* ---------- 👀 평일 프로그램 미리보기 (기록 안 됨) ---------- */
 function startPreview(day){
   PREVIEW={day, snap:JSON.stringify(S)};
@@ -1885,7 +1950,7 @@ function download(name, text, type){ const a=document.createElement('a'); a.href
 
 
 /* ===== 공개 주소용: 이름은 코드에 없고, 각 기기에서 처음 한 번 입력 ===== */
-const APP_VERSION = '2026-11-29.169';
+const APP_VERSION = '2026-11-30.841';
 function realNames(t){ const n=(S.settings&&S.settings.names)||{}; return t.replace(/아이1/g, n.gaon||'첫째').replace(/아이2/g, n.doyoung||'둘째'); }
 function fixNames(node){
   if(node.nodeType===3){ if(node.nodeValue.includes('아이')){ const t=realNames(node.nodeValue); if(t!==node.nodeValue) node.nodeValue=t; } return; }
